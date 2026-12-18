@@ -25,7 +25,13 @@ spec.json (claves; las opcionales tienen valor por defecto):
   "cards": [[34.95, 36.5, "¿SOY LA|{ÚNICA? 👀}", 720, "pop"]],   # carteles grandes con el mismo estilo [ini, fin, texto, centro_y, anim?]
                                            # un renglón entero entre {} va en degradé; los emoji salen a color
   "subs": [[0.0, 1.2, "HOY {VAMOS} A"]],
-  "end_text": "SUMATE AL VIVO", "end_seconds": 2.5, "twitch_glyph": null,
+  # REGLA (Ali, 18/12/2026): sin CTA al final (ni frase, ni botón, ni placa), salvo que Ali lo pida para ese video.
+  "end_text": null,                        # null = sin placa de cierre. Con texto (ej. "SUMATE AL VIVO") agrega la placa
+  "end_seconds": 2.5,                      # duración de la placa; solo cuenta si hay end_text
+  # REGLA (Ali, 18/12/2026): la referencia al canal va siempre, con UNO solo de los dos recursos por video.
+  "canal": "ovalo",                        # "ovalo" = píldora violeta con ícono de Twitch + AlitaaTV (la mayoría de las veces)
+                                           # "marca" = marca de agua TWITCH.TV/ALITAATV (para intercalar)
+  "twitch_glyph": null,                    # ícono del óvalo; null = assets/twitch_glyph.png
   # REGLA (Giuly, 05/11/2026): cámara siempre abajo; el zoom a la cara va DENTRO del cuadro de la cámara
   # con "zooms": [[ini, fin, "cam", 1.35]]. No usar cam_zooms (la cámara grande tapa el juego).
   "shake": [[5.3, 6.0, 14]],               # temblor del juego [ini, fin, px]
@@ -41,8 +47,9 @@ spec.json (claves; las opcionales tienen valor por defecto):
   # ZONAS DE INSTAGRAM (Giuly, 05/11/2026): la interfaz tapa y<220, y>1540 y x>960 entre y 900-1700.
   # Con cámara abajo usá split_y 1150 y un cam_crop con la cara al ~30 % del alto del cuadro,
   # cam_focus [0.5, 0.3] y zoom de cámara ≤ 1.25. Verificá con ig_check.py.
-  "end_link": true,                        # false = cierre sin "twitch.tv/alitaatv" (regla de Ali del 13/11: usá false + twitch_glyph)
-  "end_pill": true,                        # false = cierre sin la píldora violeta "AlitaaTV"
+  # Las tres claves que siguen solo cuentan si hay end_text:
+  "end_link": false,                       # true = agrega "twitch.tv/alitaatv" a la placa (regla de Ali del 13/11: sin link)
+  "end_pill": true,                        # false = placa sin la referencia al canal (óvalo o marca, según "canal")
   "end_sub": null,                         # línea amarilla arriba del texto de cierre (ej. "VIERNES 19 H ARG")
   "cam_zooms": [[3.55, 4.55, 2289, 1242]], # (no usar) cámara grande centrada en la cara [ini, fin, cara_x, cara_y]
   "cam_zoom_h": 960, "cam_zoom_src_h": 330, "cam_zoom_push": 0.15,
@@ -214,6 +221,31 @@ def pill(text, font_path, glyph=None, size=44):
     return img
 
 
+def watermark(font_path, size=34, alpha=165):
+    """Marca de agua TWITCH.TV/ALITAATV: blanco semitransparente con contorno negro suave."""
+    text = "TWITCH.TV/ALITAATV"
+    f = ImageFont.truetype(font_path, size)
+    img = Image.new("RGBA", (int(f.getlength(text)) + 12, int(size * 1.5)), (0, 0, 0, 0))
+    ImageDraw.Draw(img).text((6, img.height // 2), text, font=f, fill=(255, 255, 255, alpha), anchor="lm",
+                             stroke_width=2, stroke_fill=(0, 0, 0, alpha // 2))
+    return img
+
+
+def channel_ref(spec, fonts_dir, size):
+    """La referencia al canal del video: óvalo o marca de agua, nunca las dos."""
+    font = find_font(fonts_dir, "Montserrat-ExtraBold.ttf")
+    kind = spec.get("canal", "ovalo")
+    if kind == "marca":
+        return watermark(font, size)
+    if kind != "ovalo":
+        sys.exit(f'"canal" tiene que ser "ovalo" o "marca", no {kind!r}')
+    glyph = spec.get("twitch_glyph")
+    if not glyph:
+        auto = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "twitch_glyph.png")
+        glyph = auto if os.path.exists(auto) else None
+    return pill("AlitaaTV", font, glyph, size)
+
+
 def chat_bubble(user, msg, fonts_dir, path):
     """Mensaje del chat: tarjeta violeta oscura, borde violeta, usuario arriba, mensaje en blanco ({} = amarillo)."""
     fu = ImageFont.truetype(find_font(fonts_dir, "Montserrat-ExtraBold.ttf"), 34)
@@ -249,19 +281,19 @@ def end_card(spec, fonts_dir, path):
     black = find_font(fonts_dir, "Montserrat-Black.ttf")
     card = Image.new("RGBA", (W, H), (8, 4, 18, 215))          # violeta casi negro, como #10051F
     d = ImageDraw.Draw(card)
-    d.text((W // 2, H // 2 - 70), spec.get("end_text", "SUMATE AL VIVO").upper(),
+    d.text((W // 2, H // 2 - 70), spec["end_text"].upper(),
            font=ImageFont.truetype(black, 84), fill="white", anchor="mm",
            stroke_width=4, stroke_fill="black")
     if spec.get("end_sub"):   # segunda línea en amarillo (ej. horario del evento)
         d.text((W // 2, H // 2 - 175), spec["end_sub"].upper(), font=ImageFont.truetype(black, 58),
                fill=(255, 225, 0), anchor="mm", stroke_width=4, stroke_fill="black")
-    p = pill("AlitaaTV", find_font(fonts_dir, "Montserrat-ExtraBold.ttf"), spec.get("twitch_glyph"), 60)
-    if spec.get("end_pill", True):   # "end_pill": false = sin la píldora violeta AlitaaTV
+    p = channel_ref(spec, fonts_dir, 60)
+    if spec.get("end_pill", True):   # "end_pill": false = sin la referencia al canal en la placa
         card.alpha_composite(p, ((W - p.width) // 2, H // 2 + 20))
         link_y = H // 2 + 20 + p.height + 50
     else:
         link_y = H // 2 + 40
-    if spec.get("end_link", True): d.text((W // 2, link_y), "twitch.tv/alitaatv",
+    if spec.get("end_link", False): d.text((W // 2, link_y), "twitch.tv/alitaatv",
            font=ImageFont.truetype(find_font(fonts_dir, "Montserrat-ExtraBold.ttf"), 40),
            fill=(232, 228, 223), anchor="mm")
     card.save(path)
@@ -276,7 +308,7 @@ def main():
     dur = float(end) - start
     layout = spec.get("layout", "split")
     split_y = int(spec.get("split_y", 1300))
-    end_s = float(spec.get("end_seconds", 2.5))
+    end_s = float(spec.get("end_seconds", 2.5)) if spec.get("end_text") else 0.0   # sin end_text no hay placa
 
     tmp = tempfile.mkdtemp()
     ass = os.path.join(tmp, "texto.ass"); card = os.path.join(tmp, "cierre.png")
@@ -405,8 +437,11 @@ def main():
 
     sub_y = int(spec.get("sub_y", sub_y))   # p. ej. split_y - 120: sobre el juego (oscuro), no sobre la pared clara de la cámara
     build_ass(spec, dur, hook_y, sub_y, ass)
-    end_card(spec, fonts_dir, card)
-    pill("AlitaaTV", find_font(fonts_dir, "Montserrat-ExtraBold.ttf"), spec.get("twitch_glyph"), 34).save(tag)
+    if end_s > 0:
+        end_card(spec, fonts_dir, card)
+    else:
+        Image.new("RGBA", (W, H), (0, 0, 0, 0)).save(card)   # sin placa: capa transparente
+    channel_ref(spec, fonts_dir, 34).save(tag)
 
     inputs = ["-ss", f"{start:.3f}", "-t", f"{dur:.3f}", "-i", src,
               "-loop", "1", "-t", f"{dur:.3f}", "-i", tag,
